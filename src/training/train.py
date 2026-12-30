@@ -203,6 +203,7 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE)
     parser.add_argument("--output-dir", type=Path, default=Path("models"))
+    parser.add_argument("--track", action="store_true", help="enregistrer le résultat dans MLflow")
     args = parser.parse_args()
     try:
         model, report = run(args.gold, args.manifest, args.archive)
@@ -224,6 +225,13 @@ def main() -> None:
     print(f"F1 macro validation : {selected['f1_macro_mean']:.3f}")
     print(f"Test : accuracy {holdout['accuracy']:.3f}, F1 macro {holdout['macro avg']['f1-score']:.3f}")
     print(f"Modèle et rapport enregistrés dans {args.output_dir}.")
+    if args.track:
+        from .track_mlflow import REGISTERED_MODEL, default_tracking_uri, track
+
+        run_id, candidate = track(
+            default_tracking_uri(), args.output_dir / REPORT_NAME, args.output_dir / MODEL_NAME,
+        )
+        print(f"Run MLflow : {run_id} · candidat {REGISTERED_MODEL} version {candidate}")
 
 
 if __name__ == "__main__":

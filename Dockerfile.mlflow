@@ -1,0 +1,6 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt requirements-mlflow.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-mlflow.txt
+COPY mlflow/start_server.py mlflow/start_server.py
+CMD ["python", "-B", "mlflow/start_server.py"]

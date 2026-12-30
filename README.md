@@ -139,6 +139,38 @@ L’entraînement compare une référence majoritaire, SVM, Random Forest et PLS
 
 `models/raman_classifier.joblib` contient le modèle et sa grille. Sa méthode `predict` reçoit des couples axe et intensité et applique le prétraitement et la représentation sélectionnée. `models/training_report.json` contient les scores, les paramètres et la matrice de confusion. Le [notebook d’évaluation](notebooks/04_training.ipynb) présente les résultats.
 
+## Suivi des expériences dans MLflow
+
+MLflow conserve les paramètres, scores et versions du registre dans la base PostgreSQL `mlflow`. Les fichiers d’évaluation et les modèles transitent par le serveur et sont stockés dans le bucket MinIO `mlflow-artifacts`. L’interface locale est disponible sur http://127.0.0.1:5000.
+
+Pour démarrer le serveur conteneurisé depuis la racine du projet :
+
+```powershell
+docker compose build minio mlflow
+docker compose up -d --wait mlflow
+```
+
+Pour démarrer MLflow depuis Python sous Windows, avec PostgreSQL et MinIO dans Docker, utiliser ces commandes à la place :
+
+```powershell
+docker compose up -d --wait postgres minio
+docker compose run --rm postgres-init
+docker compose run --rm minio-init
+.\.venv\Scripts\python.exe -m pip install -r requirements-mlflow.txt
+.\.venv\Scripts\python.exe -B mlflow/start_server.py
+```
+
+Depuis un autre PowerShell, installer les dépendances MLflow dans l’environnement local, puis utiliser l’une de ces commandes :
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-mlflow.txt
+.\.venv\Scripts\python.exe -B -m src.training.track_mlflow
+# Pour entraîner à nouveau et enregistrer le résultat :
+.\.venv\Scripts\python.exe -B -m src.training.train --track
+```
+
+Dans **Experiments → MicroPlastic-AI**, le run `Évaluation du modèle retenu` sépare les métriques de validation (`cv_*`) et celles du test (`test_*`). Sous ce run, les essais de validation apparaissent avec leur algorithme et leur représentation. La matrice de confusion est sous **Artifacts → evaluation**. Sous **Models**, chaque version de `microplastic-raman-classifier` enregistrée ici porte le statut `candidate`. Le modèle reçoit un tableau avec les colonnes `raman_shift` et `intensity`, contenant chacune un tableau numérique par spectre.
+
 ## Fichiers d'initialisation
 
 | Fichier | Rôle |
