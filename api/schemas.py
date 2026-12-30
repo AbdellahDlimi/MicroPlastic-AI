@@ -12,3 +12,17 @@ class Prediction(BaseModel):
     model_name: str
     model_version: int
     created_at: datetime
+
+
+class SpectrumCurve(BaseModel):
+    raman_shift: list[float]
+    intensity: list[float]
+
+
+class SpectrumPreview(BaseModel):
+    raw: SpectrumCurve
+    processed: SpectrumCurve
+
+
+class PredictionResult(Prediction):
+    spectrum: SpectrumPreview | None = None

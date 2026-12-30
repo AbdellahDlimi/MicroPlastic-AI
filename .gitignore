@@ -9,6 +9,7 @@ __pycache__/
 !.env.example
 node_modules/
 .next/
+/frontend/next-env.d.ts
 /data/raw/*
 !/data/raw/.gitkeep
 /data/processed/*

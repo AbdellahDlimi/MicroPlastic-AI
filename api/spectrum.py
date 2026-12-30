@@ -4,6 +4,11 @@ import csv
 from math import isfinite
 from unicodedata import normalize
 
+import numpy as np
+
+from src.preprocessing.spectral import common_grid, preprocess_spectrum
+
+from .schemas import SpectrumCurve, SpectrumPreview
 
 MAX_UPLOAD_BYTES = 1024 * 1024
 SHIFT_HEADERS = {"raman_shift", "wavenumber", "deplacement_raman", "nombre_d_onde"}
@@ -53,3 +58,22 @@ def read_upload(data: bytes, extension: str) -> tuple[list[float], list[float]]:
     if len(axis) < 2:
         raise ValueError("Le spectre doit contenir au moins deux points.")
     return axis, intensities
+
+
+def preview_spectrum(axis: list[float], intensity: list[float]) -> SpectrumPreview:
+    grid = common_grid()
+    processed = preprocess_spectrum(axis, intensity, grid).normalized
+    order = np.argsort(axis)
+    shifts = np.asarray(axis)[order]
+    values = np.asarray(intensity)[order]
+    if len(shifts) > 2000:
+        # Garder les extrêmes de chaque intervalle pour préserver les pics affichés.
+        groups = np.array_split(np.arange(1, len(shifts) - 1), 999)
+        extrema = [[group[values[group].argmin()], group[values[group].argmax()]] for group in groups]
+        keep = np.unique(np.r_[0, np.asarray(extrema).ravel(), len(shifts) - 1])
+        shifts = shifts[keep]
+        values = values[keep]
+    return SpectrumPreview(
+        raw=SpectrumCurve(raman_shift=shifts.tolist(), intensity=values.tolist()),
+        processed=SpectrumCurve(raman_shift=grid.tolist(), intensity=processed.tolist()),
+    )

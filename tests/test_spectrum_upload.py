@@ -1,9 +1,19 @@
 import unittest
+from math import exp
 
-from api.spectrum import read_upload
+from api.spectrum import preview_spectrum, read_upload
 
 
 class SpectrumUploadTests(unittest.TestCase):
+    def test_preview_preserves_peak_and_uses_model_grid(self):
+        axis = [204 + index / 2 for index in range(3589)]
+        intensity = [exp(-((value - 1200) / 12) ** 2) for value in axis]
+        preview = preview_spectrum(axis[::-1], intensity[::-1])
+        self.assertLessEqual(len(preview.raw.raman_shift), 2000)
+        self.assertEqual(max(preview.raw.intensity), 1)
+        self.assertEqual((preview.raw.raman_shift[0], preview.raw.raman_shift[-1]), (204, 1998))
+        self.assertEqual(len(preview.processed.raman_shift), 898)
+
     def test_original_tab_separated_format(self):
         self.assertEqual(read_upload(b"204\t1.5\r\n1998\t2.5\r\n", ".txt"), ([204, 1998], [1.5, 2.5]))
 

@@ -207,6 +207,19 @@ L’API charge le candidat `microplastic-raman-classifier` version 2 depuis MLfl
 
 Le profil Docker `app` permet aussi de démarrer l’API avec `docker compose up -d --build api`. Elle contacte alors MLflow via `host.docker.internal` par défaut. Si MLflow tourne dans Compose, utiliser `API_MLFLOW_TRACKING_URI=http://mlflow:5000` dans `.env`.
 
+## Tableau de bord Next.js
+
+Après le démarrage de FastAPI, exécuter depuis la racine avec Node.js 20.9 ou plus récent :
+
+```cmd
+npm --prefix frontend ci
+npm --prefix frontend run dev -- --hostname 127.0.0.1
+```
+
+Ouvrir [Analyse Raman](http://127.0.0.1:3000). Choisir un fichier TXT ou CSV ou le déposer dans la zone d’import, puis cliquer sur **Analyser**. Le graphique permet de basculer entre le signal brut et le signal prétraité, de zoomer et de lire une intensité au survol. L’écran affiche un exemple illustratif avant la première analyse. L’historique provient de PostgreSQL.
+
+L’interface demande les courbes avec `POST /predict?include_spectrum=true` et contacte FastAPI par un proxy Next.js. Pour utiliser un autre serveur, définir `MICROPLASTIC_API_URL` avant de démarrer Next.js. `npm --prefix frontend run build` vérifie la construction de production.
+
 ## Fichiers d'initialisation
 
 | Fichier | Rôle |
@@ -219,4 +232,4 @@ Le profil Docker `app` permet aussi de démarrer l’API avec `docker compose up
 | `.dockerignore` et `.gitignore` | Excluent les fichiers locaux, notamment l'environnement et les données, des contextes de construction et du suivi Git. |
 | `.gitkeep` | Préserve la structure des dossiers qui accueilleront les composants des prochaines phases. |
 
-`data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront l’interface Next.js, la CI et le monitoring.
+`data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront la CI et le monitoring.
