@@ -1,0 +1,4 @@
+-r requirements-mlflow.txt
+fastapi==0.170.7
+uvicorn==0.58.0
+python-multipart==0.0.37

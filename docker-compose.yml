@@ -161,6 +161,31 @@ services:
     entrypoint: ["psql"]
     command: ["--no-psqlrc", "--set=ON_ERROR_STOP=1", "--file=/init-databases.sql"]
 
+  api:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    environment:
+      API_POSTGRES_HOST: postgres
+      API_POSTGRES_PORT: "5432"
+      API_MODEL_VERSION: "${API_MODEL_VERSION:-2}"
+      MLFLOW_TRACKING_URI: "${API_MLFLOW_TRACKING_URI:-http://host.docker.internal:${MLFLOW_HOST_PORT:-5000}}"
+      POSTGRES_DB: "${POSTGRES_DB:-microplastic}"
+      POSTGRES_USER: "${POSTGRES_USER:-microplastic}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-microplastic-postgres-dev}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 45s
+
   airflow:
     profiles: [orchestration]
     image: *python_runtime

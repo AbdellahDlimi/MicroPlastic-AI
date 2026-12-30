@@ -191,6 +191,22 @@ docker compose exec -T airflow cat /opt/airflow/simple_auth_manager_passwords.js
 
 Ouvrir [Airflow](http://127.0.0.1:8082), sélectionner `microplastic_training`, activer le DAG et choisir **Trigger DAG**. Dans **Grid**, sélectionner une tâche puis **Logs** pour lire sa sortie. Le DAG est déclenché à la demande. Le modèle enregistré conserve le statut de candidat.
 
+## API de prédiction Raman
+
+Démarrer PostgreSQL et MLflow, puis lancer l’API depuis la racine du projet sous Windows :
+
+```powershell
+docker compose up -d --wait postgres
+.\.venv\Scripts\python.exe -m pip install -r requirements-api.txt
+.\.venv\Scripts\python.exe -B -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+Dans [Swagger](http://127.0.0.1:8000/docs), ouvrir **POST /predict**, choisir **Try it out**, sélectionner un TXT Raman dans `spectra-raw` ou un CSV et cliquer sur **Execute**. Les colonnes donnent le déplacement Raman en cm⁻¹ et l’intensité. Un CSV peut utiliser une virgule ou un point-virgule, avec un en-tête facultatif `raman_shift,intensity`. La limite est de 1 Mio par fichier. Un spectre valide doit couvrir la plage de mesure du modèle.
+
+L’API charge le candidat `microplastic-raman-classifier` version 2 depuis MLflow au démarrage. `API_MODEL_VERSION` permet de choisir une autre version locale. Le résultat renvoyé par **POST /predict** est aussi enregistré dans la table `predictions` de la base applicative PostgreSQL avec le nom du fichier, le matériau, l’horodatage et la version. **GET /predictions** affiche les derniers résultats. Le paramètre `before_id` continue la lecture après la page courante.
+
+Le profil Docker `app` permet aussi de démarrer l’API avec `docker compose up -d --build api`. Elle contacte alors MLflow via `host.docker.internal` par défaut. Si MLflow tourne dans Compose, utiliser `API_MLFLOW_TRACKING_URI=http://mlflow:5000` dans `.env`.
+
 ## Fichiers d'initialisation
 
 | Fichier | Rôle |
@@ -203,4 +219,4 @@ Ouvrir [Airflow](http://127.0.0.1:8082), sélectionner `microplastic_training`, 
 | `.dockerignore` et `.gitignore` | Excluent les fichiers locaux, notamment l'environnement et les données, des contextes de construction et du suivi Git. |
 | `.gitkeep` | Préserve la structure des dossiers qui accueilleront les composants des prochaines phases. |
 
-`data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront l’API FastAPI, l’interface Next.js, la CI et le monitoring.
+`data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront l’interface Next.js, la CI et le monitoring.
