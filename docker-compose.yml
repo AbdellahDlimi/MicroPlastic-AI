@@ -1,0 +1,137 @@
+services:
+  audit:
+    profiles: [tools]
+    build: .
+    command: ["/app/data/raw/${SLOPP_ARCHIVE:-slopp-and-slopp-e.zip}"]
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+
+  kafka:
+    image: "${KAFKA_IMAGE:-apache/kafka:4.1.2}"
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9092}:9092"
+    environment:
+      CLUSTER_ID: cH7zN1c4QeK6wT0rjV8JQg
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka:19092,HOST://127.0.0.1:${KAFKA_HOST_PORT:-9092}"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "kafka:19092"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 30s
+
+  minio:
+    image: &minio_image microplastic-ai-minio:local
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:${MINIO_API_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-microplastic}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-microplastic-minio-dev}"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  postgres:
+    image: &postgres_image "${POSTGRES_IMAGE:-postgres:17-bookworm}"
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-microplastic}"
+      POSTGRES_USER: "${POSTGRES_USER:-microplastic}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-microplastic-postgres-dev}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  kafka-ui:
+    profiles: [ui]
+    image: provectuslabs/kafka-ui:v0.7.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KAFKA_UI_HOST_PORT:-8080}:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: microplastic-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+      KAFKA_CLUSTERS_0_READONLY: "true"
+
+  adminer:
+    profiles: [ui]
+    image: adminer@sha256:494d4a9461105644222c938679fe58d5e3fd13fb228c76a426e81c16d4ffbaef
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ADMINER_HOST_PORT:-8081}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+
+  minio-init:
+    profiles: [tools]
+    image: *minio_image
+    pull_policy: never
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-microplastic}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-microplastic-minio-dev}"
+      MC_CONFIG_DIR: /tmp/mc
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set storage http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        for bucket in spectra-raw spectra-processed mlflow-artifacts; do
+          mc mb --ignore-existing "storage/$$bucket"
+          mc version enable "storage/$$bucket"
+        done
+
+  postgres-init:
+    profiles: [tools]
+    image: *postgres_image
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: postgres
+      PGUSER: "${POSTGRES_USER:-microplastic}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:-microplastic-postgres-dev}"
+    volumes:
+      - ./infra/postgres/init-databases.sql:/init-databases.sql:ro
+    entrypoint: ["psql"]
+    command: ["--no-psqlrc", "--set=ON_ERROR_STOP=1", "--file=/init-databases.sql"]
+
+volumes:
+  kafka_data:
+  minio_data:
+  postgres_data:
