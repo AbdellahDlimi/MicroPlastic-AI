@@ -171,6 +171,26 @@ Depuis un autre PowerShell, installer les dépendances MLflow dans l’environne
 
 Dans **Experiments → MicroPlastic-AI**, le run `Évaluation du modèle retenu` sépare les métriques de validation (`cv_*`) et celles du test (`test_*`). Sous ce run, les essais de validation apparaissent avec leur algorithme et leur représentation. La matrice de confusion est sous **Artifacts → evaluation**. Sous **Models**, chaque version de `microplastic-raman-classifier` enregistrée ici porte le statut `candidate`. Le modèle reçoit un tableau avec les colonnes `raman_shift` et `intensity`, contenant chacune un tableau numérique par spectre.
 
+## Exécution manuelle avec Airflow
+
+Le DAG [microplastic_training](airflow/dags/microplastic_training.py) vérifie le manifeste, génère les jeux Silver et Gold, entraîne et évalue le modèle, puis enregistre le résultat dans MLflow. Les tâches réutilisent les commandes décrites plus haut. Les chemins des fichiers d’entrée et de sortie sont fixes. Airflow transmet uniquement l’état des tâches et conserve leurs journaux.
+
+Démarrer d’abord MLflow. Airflow contacte par défaut le serveur Windows via `host.docker.internal`. Pour utiliser le service MLflow de Compose, renseigner `AIRFLOW_MLFLOW_TRACKING_URI=http://mlflow:5000` dans le fichier `.env` local.
+
+```powershell
+# Construire l’image d’audit si elle est absente.
+docker compose build audit
+docker compose up -d --wait --wait-timeout 900 airflow
+```
+
+Airflow réutilise l’image Python d’audit. La première exécution peut prendre plusieurs minutes. Elle installe Airflow et l’environnement des tâches séparément dans `.airflow-runtime`, sur le disque du projet. Airflow utilise sa base PostgreSQL `airflow`. La commande suivante affiche le mot de passe local généré pour l’utilisateur `admin` :
+
+```powershell
+docker compose exec -T airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated
+```
+
+Ouvrir [Airflow](http://127.0.0.1:8082), sélectionner `microplastic_training`, activer le DAG et choisir **Trigger DAG**. Dans **Grid**, sélectionner une tâche puis **Logs** pour lire sa sortie. Le DAG est déclenché à la demande. Le modèle enregistré conserve le statut de candidat.
+
 ## Fichiers d'initialisation
 
 | Fichier | Rôle |
@@ -183,4 +203,4 @@ Dans **Experiments → MicroPlastic-AI**, le run `Évaluation du modèle retenu`
 | `.dockerignore` et `.gitignore` | Excluent les fichiers locaux, notamment l'environnement et les données, des contextes de construction et du suivi Git. |
 | `.gitkeep` | Préserve la structure des dossiers qui accueilleront les composants des prochaines phases. |
 
-`data/raw` contient les données originales, `data/metadata` le manifeste généré, `data/processed` accueillera les données dérivées et `notebooks` les analyses exploratoires. Les phases suivantes ajouteront le prétraitement, Airflow et MLflow, l'API FastAPI, l'interface Next.js, la CI et le monitoring.
+`data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront l’API FastAPI, l’interface Next.js, la CI et le monitoring.

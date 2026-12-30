@@ -1,6 +1,7 @@
 services:
   audit:
     profiles: [tools]
+    image: &python_runtime microplastic-ai-audit:latest
     build: .
     command: ["/app/data/raw/${SLOPP_ARCHIVE:-slopp-and-slopp-e.zip}"]
     volumes:
@@ -145,7 +146,7 @@ services:
         done
 
   postgres-init:
-    profiles: [tools, mlops]
+    profiles: [tools, mlops, orchestration]
     image: *postgres_image
     depends_on:
       postgres:
@@ -159,6 +160,46 @@ services:
       - ./infra/postgres/init-databases.sql:/init-databases.sql:ro
     entrypoint: ["psql"]
     command: ["--no-psqlrc", "--set=ON_ERROR_STOP=1", "--file=/init-databases.sql"]
+
+  airflow:
+    profiles: [orchestration]
+    image: *python_runtime
+    pull_policy: never
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+    entrypoint: ["python", "-B", "/workspace/airflow/bootstrap.py"]
+    command: []
+    ports:
+      - "127.0.0.1:${AIRFLOW_HOST_PORT:-8082}:8080"
+    environment:
+      AIRFLOW_HOME: /opt/airflow
+      AIRFLOW__API__HOST: "0.0.0.0"
+      AIRFLOW__CORE__DAGS_FOLDER: /workspace/airflow/dags
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__PARALLELISM: "2"
+      MLFLOW_TRACKING_URI: "${AIRFLOW_MLFLOW_TRACKING_URI:-http://host.docker.internal:${MLFLOW_HOST_PORT:-5000}}"
+      POSTGRES_USER: "${POSTGRES_USER:-microplastic}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-microplastic-postgres-dev}"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./.airflow-runtime:/opt/airflow
+      - ./airflow:/workspace/airflow:ro
+      - ./src:/workspace/src:ro
+      - ./requirements.txt:/workspace/requirements.txt:ro
+      - ./requirements-mlflow.txt:/workspace/requirements-mlflow.txt:ro
+      - ./data/raw:/workspace/data/raw:ro
+      - ./data/metadata:/workspace/data/metadata:ro
+      - ./data/processed:/workspace/data/processed
+      - ./data/gold:/workspace/data/gold
+      - ./models:/workspace/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/api/v2/monitor/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 10m
 
 volumes:
   kafka_data:

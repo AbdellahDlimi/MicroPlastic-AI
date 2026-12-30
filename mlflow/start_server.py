@@ -29,7 +29,7 @@ def main() -> None:
     cli([
         "server", "--host", host, "--port", port, "--workers", "1",
         "--serve-artifacts", "--artifacts-destination", "s3://mlflow-artifacts",
-        "--allowed-hosts", "127.0.0.1:*,localhost:*,mlflow:*",
+        "--allowed-hosts", "127.0.0.1:*,localhost:*,mlflow:*,host.docker.internal:*",
     ])
 
 
