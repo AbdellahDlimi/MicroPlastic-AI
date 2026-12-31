@@ -216,7 +216,7 @@ npm --prefix frontend ci
 npm --prefix frontend run dev -- --hostname 127.0.0.1
 ```
 
-Ouvrir [Analyse Raman](http://127.0.0.1:3000). Choisir un fichier TXT ou CSV ou le déposer dans la zone d’import, puis cliquer sur **Analyser**. Le graphique permet de basculer entre le signal brut et le signal prétraité, de zoomer et de lire une intensité au survol. L’écran affiche un exemple illustratif avant la première analyse. L’historique provient de PostgreSQL.
+Ouvrir [Spectre individuel](http://127.0.0.1:3000/spectre). Choisir un fichier TXT ou CSV ou le déposer dans la zone d’import, puis cliquer sur **Analyser**. Le graphique permet de basculer entre le signal brut et le signal prétraité, de zoomer et de lire une intensité au survol. L’écran affiche un exemple illustratif avant la première analyse. L’historique provient de PostgreSQL.
 
 L’interface demande les courbes avec `POST /predict?include_spectrum=true` et contacte FastAPI par un proxy Next.js. Pour utiliser un autre serveur, définir `MICROPLASTIC_API_URL` avant de démarrer Next.js. `npm --prefix frontend run build` vérifie la construction de production.
 
@@ -256,3 +256,14 @@ Les résultats sont écrits dans `data/processed/rampi`. `rapport.json` contient
 PLS-DA, le SVM linéaire et Random Forest utilisent les mêmes cartes de test et les mêmes plis groupés. Pour chaque tâche, le prétraitement choisi par validation croisée pour PLS-DA sert aussi aux deux comparateurs, qui utilisent des paramètres fixés. Le SVM linéaire minimise une perte charnière par descente de gradient stochastique. Le CSV `data/processed/rampi/comparaison.csv` présente cinq métriques pour la détection, l'identification sur les points annotés plastique et la chaîne complète. Le rapport JSON contient aussi les matrices de confusion et les scores par classe pour chaque modèle.
 
 Pour la détection, la précision, le rappel et le F1 concernent la classe plastique. Pour les résultats multiclasse, ces trois métriques sont des moyennes macro sur les classes effectivement présentes dans le test. L'accuracy est la proportion de prédictions correctes. Le coefficient de corrélation de Matthews (MCC) résume la matrice de confusion sur une échelle de −1 à 1.
+
+### Ouvrir le studio RaMPI
+
+Depuis la racine, générer les fichiers du tableau de bord après l'évaluation `--compare`.
+
+```powershell
+.venv\Scripts\python.exe -B -m src.training.export_rampi_studio
+npm.cmd --prefix frontend run dev
+```
+
+Le [studio Raman](http://127.0.0.1:3000) s'ouvre sur les cartes de test. Les points sont sélectionnables à la souris ou aux flèches du clavier. Les courbes proviennent des mesures WDF, interpolées sur l'axe commun. La vue prétraitée affiche la représentation utilisée pour la détection, avec une mise à l'échelle visuelle pour chaque courbe. L'onglet Performance lit les métriques du benchmark. L'historique des cartes consultées est local au navigateur. La route `/spectre` conserve l'import d'un spectre individuel via FastAPI.
