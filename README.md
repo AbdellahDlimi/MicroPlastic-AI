@@ -233,3 +233,16 @@ L’interface demande les courbes avec `POST /predict?include_spectrum=true` et 
 | `.gitkeep` | Préserve la structure des dossiers qui accueilleront les composants des prochaines phases. |
 
 `data/raw` contient les données originales, `data/metadata` le manifeste, `data/processed` les spectres prétraités, `data/gold` le tableau d’entraînement et `notebooks` les analyses. Les phases suivantes ajouteront la CI et le monitoring.
+
+## Détection et identification avec RaMPI
+
+RaMPI permet d'évaluer la détection de plastique sur des cartes Raman de particules déposées sur verre. Le dépôt Borealis fournit les cartes WDF, les annotations CSV et les métadonnées sous licence CC BY 4.0. Placer `maps`, `assignments` et `RaMPI-metadata.csv` dans `data/raw/RaMPI`. [Dépôt RaMPI](https://doi.org/10.5683/SP3/8UQQQN)
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-rampi.txt
+.venv\Scripts\python.exe -B -m src.training.train_rampi
+```
+
+Le pipeline vérifie la correspondance entre les spectres et les positions, puis écarte les cartes dont les fichiers divergent. Les spectres bruts sont interpolés sur une grille de 720 à 1800 cm⁻¹. Le choix du prétraitement Savitzky–Golay, de l'ordre de dérivée et du nombre de composantes PLS-DA se fait par validation croisée stratifiée et groupée. Le test final porte sur des cartes entières et les répétitions nommées restent ensemble. Un polymère disponible dans un seul groupe d'entraînement est conservé pour l'ajustement du modèle, sans score de validation indépendant pour ce groupe.
+
+Les résultats sont écrits dans `data/processed/rampi`. `rapport.json` contient l'audit, les matrices de confusion et les scores par carte. `predictions_test.csv` contient les coordonnées, le polymère de référence et la prédiction. `cartes` contient les figures comparant la localisation annotée et celle obtenue par PLS-DA. L'évaluation porte sur des points de mesure. Ces données ne fournissent pas une concentration par volume ni une validation sur le thé vert.
