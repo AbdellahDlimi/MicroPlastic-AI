@@ -267,3 +267,13 @@ npm.cmd --prefix frontend run dev
 ```
 
 Le [studio Raman](http://127.0.0.1:3000) s'ouvre sur les cartes de test. Les points sont sélectionnables à la souris ou aux flèches du clavier. Les courbes proviennent des mesures WDF, interpolées sur l'axe commun. La vue prétraitée affiche la représentation utilisée pour la détection, avec une mise à l'échelle visuelle pour chaque courbe. L'onglet Performance lit les métriques du benchmark. L'historique des cartes consultées est local au navigateur. La route `/spectre` conserve l'import d'un spectre individuel via FastAPI.
+
+### Évaluer SLoPP et SLoPP-E dans le laboratoire externe
+
+Depuis la racine, utiliser le classifieur sauvegardé de RaMPI et l'archive locale SLoPP/SLoPP-E.
+
+```powershell
+.venv\Scripts\python.exe -B -m src.training.evaluate_external
+```
+
+L'évaluation applique le prétraitement sauvegardé de RaMPI aux spectres PE, PP, PS et PET dont le dossier concorde avec l'inventaire. Elle mesure uniquement l'identification du polymère. Les prédictions vers une autre classe sont conservées dans la matrice et comptées comme erreurs. L'onglet **Laboratoire externe** affiche les résultats séparément des cartes RaMPI, avec un filtre par bibliothèque et un inspecteur de spectres. Les fichiers générés restent dans `frontend/public/external`. Les modèles SVM et Random Forest n'ont pas d'artefacts d'inférence sauvegardés pour cette évaluation.

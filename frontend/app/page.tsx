@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import {
   Activity, ArrowRight, BarChart3, Check, ChevronDown, ChevronRight, CircleHelp, Clock3,
   Crosshair, Download, ExternalLink, FlaskConical, Layers3, Map, ScanLine,
 } from "lucide-react";
+import { ExternalLab } from "./external-lab";
+import { loadCurves, SpectrumChart, useCanvas } from "./studio-chart";
 import "./studio.css";
 
 type Point = [col: number, row: number, x: number, y: number, reference: string, prediction: string];
@@ -15,7 +17,13 @@ type Score = { model: string; task: string; accuracy: number; precision: number;
 type Catalog = { maps: MapInfo[]; performance: Score[]; axis: number[]; derivative: number; testPoints: number; source: string };
 type Visit = { id: string; at: string };
 type Mode = "polymères" | "détection" | "erreurs";
-type Section = "Analyse" | "Performance" | "Historique";
+type Section = "Analyse" | "Laboratoire externe" | "Performance" | "Historique";
+const headings: Record<Section, [string, string]> = {
+  Analyse: ["Cartographie Raman", "Repérez les zones plastiques et examinez leur signature spectrale."],
+  "Laboratoire externe": ["Laboratoire externe", "Évaluez l’identification PLS-DA sur les spectres expérimentaux SLoPP et SLoPP-E."],
+  Performance: ["Performance des modèles", "Comparez les trois modèles sur les mêmes cartes de test."],
+  Historique: ["Historique des cartes", "Retrouvez les cartes ouvertes depuis ce navigateur."],
+};
 
 const fmt = new Intl.NumberFormat("fr-FR");
 const coordinate = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
@@ -52,31 +60,6 @@ async function loadJson<T>(url: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("Les données de démonstration sont indisponibles.");
   return response.json();
-}
-
-function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    function render() {
-      if (!canvas) return;
-      const { width, height } = canvas.getBoundingClientRect();
-      if (width < 1 || height < 1) return;
-      const ratio = Math.min(devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.scale(ratio, ratio);
-      draw(ctx, width, height);
-    }
-    const observer = new ResizeObserver(render);
-    observer.observe(canvas);
-    render();
-    return () => observer.disconnect();
-  }, [draw]);
-  return ref;
 }
 
 function mapColor(point: Point, side: 4 | 5, mode: Mode) {
@@ -133,48 +116,6 @@ function PlotMap({ grid, side, mode, active, select }: {
     <canvas ref={ref} className="studio-map-canvas" tabIndex={0} onClick={click} onKeyDown={keys}
       aria-label={`${label}. Cliquez sur un point ou utilisez les flèches pour le sélectionner.`} />
   </div>;
-}
-
-function SpectrumChart({ axis, values, processed }: { axis: number[]; values: Float32Array; processed: boolean }) {
-  const ref = useCanvas((ctx, w, h) => {
-    const rect = { left: 43, right: w - 16, top: 16, bottom: h - 31 };
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const span = max - min || 1;
-    ctx.font = "10px 'Segoe UI', sans-serif";
-    ctx.fillStyle = "#62736d";
-    ctx.strokeStyle = "#e7eeea";
-    ctx.textAlign = "right";
-    for (let tick = 0; tick <= 4; tick++) {
-      const y = rect.bottom - tick * (rect.bottom - rect.top) / 4;
-      ctx.beginPath(); ctx.moveTo(rect.left, y); ctx.lineTo(rect.right, y); ctx.stroke();
-      ctx.fillText(tick === 4 ? "1.0" : tick === 2 ? "0.5" : tick === 0 ? "0.0" : "", rect.left - 8, y + 3);
-    }
-    ctx.textAlign = "center";
-    const first = axis[0], last = axis.at(-1)!;
-    for (const label of [800, 1000, 1200, 1400, 1600, 1800]) {
-      const x = rect.left + (label - first) / (last - first) * (rect.right - rect.left);
-      ctx.fillText(String(label), x, rect.bottom + 16);
-    }
-    const path = new Path2D();
-    values.forEach((v, index) => {
-      const x = rect.left + (axis[index] - first) / (last - first) * (rect.right - rect.left);
-      const y = rect.bottom - (v - min) / span * (rect.bottom - rect.top);
-      if (index === 0) path.moveTo(x, y); else path.lineTo(x, y);
-    });
-    const fill = new Path2D(path);
-    fill.lineTo(rect.right, rect.bottom);
-    fill.lineTo(rect.left, rect.bottom);
-    fill.closePath();
-    const gradient = ctx.createLinearGradient(0, rect.top, 0, rect.bottom);
-    gradient.addColorStop(0, processed ? "#a7b9f367" : "#66c9a955");
-    gradient.addColorStop(1, "#ffffff07");
-    ctx.fillStyle = gradient; ctx.fill(fill);
-    ctx.strokeStyle = processed ? "#4c64aa" : "#087f65";
-    ctx.lineWidth = 1.5; ctx.stroke(path);
-  });
-  return <canvas ref={ref} className="studio-spectrum" role="img"
-    aria-label={`Spectre Raman ${processed ? "prétraité" : "mesuré"}, intensité mise à l’échelle`} />;
 }
 
 export default function Studio() {
@@ -239,18 +180,11 @@ export default function Studio() {
   useEffect(() => {
     if (!axis || !grid || !mapId) return;
     const controller = new AbortController();
-    const size = axis.length * 2 * Float32Array.BYTES_PER_ELEMENT;
-    const start = size * active;
     setCurves(null);
     setCurveError(false);
-    fetch(`${root}/${mapId}.bin`, { headers: { Range: `bytes=${start}-${start + size - 1}` }, signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error();
-        const buffer = await response.arrayBuffer();
-        if (controller.signal.aborted) return;
-        const offset = response.status === 206 ? 0 : start;
-        if (buffer.byteLength < offset + size) throw new Error();
-        setCurves(new Float32Array(buffer, offset, axis.length * 2));
+    loadCurves(`${root}/${mapId}.bin`, axis.length, active, controller.signal)
+      .then((values) => {
+        if (!controller.signal.aborted) setCurves(values);
       }).catch(() => { if (!controller.signal.aborted) setCurveError(true); });
     return () => controller.abort();
   }, [axis, grid, mapId, active]);
@@ -285,7 +219,7 @@ export default function Studio() {
         <span>MicroPlastic <b>AI</b><small>Raman Analysis Studio</small></span>
       </a>
       <nav aria-label="Navigation principale">
-        {([[ "Analyse", Map ], [ "Performance", BarChart3 ], [ "Historique", Clock3 ]] as const).map(([name, Icon]) =>
+        {([[ "Analyse", Map ], [ "Laboratoire externe", FlaskConical ], [ "Performance", BarChart3 ], [ "Historique", Clock3 ]] as const).map(([name, Icon]) =>
           <button key={name} type="button" aria-current={section === name ? "page" : undefined} onClick={() => setSection(name)}>
             <Icon size={18}/>{name}<ChevronRight className="studio-nav-arrow" size={15}/>
           </button>
@@ -306,15 +240,13 @@ export default function Studio() {
       </header>
       <main className="studio-content">
         <div className="studio-heading">
-          <div><h1>{section === "Analyse" ? "Cartographie Raman" : section === "Performance" ? "Performance des modèles" : "Historique des cartes"}</h1>
-            <p>{section === "Analyse" ? "Repérez les zones plastiques et examinez leur signature spectrale."
-              : section === "Performance" ? "Comparez les trois modèles sur les mêmes cartes de test."
-                : "Retrouvez les cartes ouvertes depuis ce navigateur."}</p>
+          <div><h1>{headings[section][0]}</h1><p>{headings[section][1]}</p>
           </div>
           {section === "Analyse" && <button type="button" className="studio-export" disabled={!grid} onClick={exportMap}><Download size={16}/>Exporter le CSV</button>}
         </div>
-        {error && <div className="studio-panel studio-message" role="alert">{error}</div>}
-        {!catalog && !error && <div className="studio-panel studio-message" role="status">Chargement des données RaMPI…</div>}
+        {section !== "Laboratoire externe" && error && <div className="studio-panel studio-message" role="alert">{error}</div>}
+        {section !== "Laboratoire externe" && !catalog && !error && <div className="studio-panel studio-message" role="status">Chargement des données RaMPI…</div>}
+        {section === "Laboratoire externe" && <ExternalLab />}
         {section === "Analyse" && catalog && <>
           <div className="studio-controls">
             <label htmlFor="studio-map">Carte Raman</label>

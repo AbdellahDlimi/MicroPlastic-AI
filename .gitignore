@@ -11,6 +11,7 @@ node_modules/
 .next/
 /frontend/next-env.d.ts
 /frontend/public/rampi/
+/frontend/public/external/
 /frontend/*.tsbuildinfo
 /data/raw/*
 !/data/raw/.gitkeep
