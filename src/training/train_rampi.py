@@ -14,8 +14,16 @@ import numpy as np
 import pandas as pd
 from renishawWiRE import WDFReader
 from scipy.signal import savgol_filter
-from sklearn.metrics import classification_report, confusion_matrix, f1_score, jaccard_score
+from sklearn.base import clone
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import SGDClassifier
+from sklearn.metrics import (
+    accuracy_score, classification_report, confusion_matrix,
+    f1_score, jaccard_score, matthews_corrcoef, precision_recall_fscore_support,
+)
 from sklearn.model_selection import StratifiedGroupKFold, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 from .model import PLSDA
@@ -129,7 +137,7 @@ def representation(spectra, derivative):
     return np.divide(filtered, norms, out=np.zeros_like(filtered), where=norms > 0)
 
 
-def fit_plsda(spectra, target, groups):
+def validation_folds(spectra, target, groups):
     classes = set(target)
     rare_groups = set()
     for label in classes:
@@ -149,34 +157,100 @@ def fit_plsda(spectra, target, groups):
             break
     else:
         raise ValueError("Impossible de garder toutes les classes dans l'entraînement des plis groupés.")
-    results = []
-    for derivative in (0, 1, 2):
-        matrix = representation(spectra, derivative)
-        for components in (2, 5, 10):
-            scores = cross_val_score(
-                PLSDA(n_components=components), matrix, target, cv=folds,
-                scoring="f1_macro", error_score="raise",
-            )
-            results.append({
-                "dérivée": derivative, "composantes": components,
-                "f1_macro_cv": float(scores.mean()),
-            })
-    best = max(results, key=lambda candidate: candidate["f1_macro_cv"])
-    model = PLSDA(n_components=best["composantes"]).fit(
-        representation(spectra, best["dérivée"]), target,
-    )
     validation = {"plis": len(folds), "graine": seed, "groupes_toujours_en_entraînement": sorted(rare_groups)}
-    return model, best, results, validation
+    return folds, validation
 
 
-def evaluation(reference, predicted, labels):
+def fit_models(spectra, target, groups, compare):
+    folds, validation = validation_folds(spectra, target, groups)
+    matrices = {order: representation(spectra, order) for order in (0, 1, 2)}
+    candidates = {
+        "PLS-DA": [
+            (PLSDA(n_components=n), {"composantes": n}) for n in (2, 5, 10)
+        ],
+    }
+    if compare:
+        candidates["SVM linéaire"] = [(
+            make_pipeline(
+                StandardScaler(),
+                SGDClassifier(
+                    loss="hinge", alpha=0.0001, max_iter=2000, tol=1e-3,
+                    class_weight="balanced", random_state=SEED, n_jobs=4,
+                ),
+            ),
+            {"optimisation": "SGD", "perte": "hinge", "alpha": 0.0001},
+        )]
+        candidates["Random Forest"] = [(
+            RandomForestClassifier(
+                n_estimators=48, max_depth=16, max_samples=0.5, max_features="sqrt",
+                class_weight="balanced_subsample", random_state=SEED, n_jobs=4,
+            ),
+            {"arbres": 48, "profondeur_max": 16, "fraction_par_arbre": 0.5},
+        )]
+    fitted = {}
+    for name, configurations in candidates.items():
+        results = []
+        best_score = -np.inf
+        # Les comparateurs utilisent la représentation choisie pour PLS-DA,
+        # avec des paramètres fixés pour cette expérience.
+        orders = matrices if name == "PLS-DA" else [fitted["PLS-DA"][1]["dérivée"]]
+        for derivative in orders:
+            matrix = matrices[derivative]
+            for estimator, parameters in configurations:
+                scores = cross_val_score(
+                    estimator, matrix, target, cv=folds, scoring="f1_macro", error_score="raise",
+                )
+                trial = {"dérivée": derivative, **parameters, "f1_macro_cv": float(scores.mean())}
+                results.append(trial)
+                if trial["f1_macro_cv"] > best_score:
+                    best_score, best_config, best_estimator = trial["f1_macro_cv"], trial, estimator
+        model = clone(best_estimator).fit(matrices[best_config["dérivée"]], target)
+        fitted[name] = (model, best_config, results, validation)
+        if compare:
+            print(f"{name} entraîné (F1 macro CV : {best_score:.3f})", flush=True)
+    return fitted
+
+
+def evaluation(reference, predicted, labels, positive=None):
+    observed = np.unique(reference)
+    averaged_labels = observed if positive is None else [positive]
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        reference, predicted, labels=averaged_labels, average="macro", zero_division=0,
+    )
     return {
         "classes": list(labels),
+        "classes_présentes_au_test": observed.tolist(),
+        "moyenne_precision_rappel_f1": "classe plastique" if positive else "macro sur les classes présentes",
         "matrice_confusion": confusion_matrix(reference, predicted, labels=labels).tolist(),
+        "scores": {
+            "accuracy": accuracy_score(reference, predicted),
+            "precision": float(precision),
+            "recall": float(recall),
+            "f1": float(f1),
+            "mcc": matthews_corrcoef(reference, predicted),
+        },
         "métriques": classification_report(
             reference, predicted, labels=labels, output_dict=True, zero_division=0,
         ),
     }
+
+
+def evaluate_models(model_name, detection, identification, spectra, reference, binary, classes):
+    evaluations = {}
+    detector, detect_config, detect_cv, detect_folds = detection[model_name]
+    classifier, polymer_config, polymer_cv, polymer_folds = identification[model_name]
+    detect_test = detector.predict(representation(spectra, detect_config["dérivée"]))
+    polymers = classifier.predict(representation(spectra, polymer_config["dérivée"]))
+    positive = reference != BACKGROUND
+    predicted = np.where(detect_test == "plastique", polymers, BACKGROUND)
+    evaluations["détection"] = {
+        "configuration": detect_config, "validation_croisée": detect_cv, "plis": detect_folds,
+    } | evaluation(binary, detect_test, DETECTION_LABELS, positive="plastique")
+    evaluations["identification_sur_plastiques_annotés"] = {
+        "configuration": polymer_config, "validation_croisée": polymer_cv, "plis": polymer_folds,
+    } | evaluation(reference[positive], polymers[positive], classes)
+    evaluations["chaîne_complète"] = evaluation(reference, predicted, [BACKGROUND, *classes])
+    return evaluations, predicted
 
 
 def render_maps(points, output, classes):
@@ -206,7 +280,7 @@ def render_maps(points, output, classes):
         plt.close(fig)
 
 
-def run(directory: Path, output: Path):
+def run(directory: Path, output: Path, compare=False):
     audit, points, spectra = load_dataset(directory)
     reference = points["reference"].to_numpy(dtype=str)
     groups = points["groupe"].to_numpy(dtype=str)
@@ -222,17 +296,25 @@ def run(directory: Path, output: Path):
         raise ValueError("Aucune partition groupée ne couvre les classes requises.")
     train, test = holdout
     train_plastic = train[reference[train] != BACKGROUND]
-    test_plastic = test[reference[test] != BACKGROUND]
     with threadpool_limits(limits=2):
-        detector, detect_config, detect_cv, detect_folds = fit_plsda(
-            spectra[train], binary[train], groups[train],
+        if compare:
+            print("Détection plastique/fond", flush=True)
+        detection = fit_models(
+            spectra[train], binary[train], groups[train], compare,
         )
-        classifier, polymer_config, polymer_cv, polymer_folds = fit_plsda(
-            spectra[train_plastic], reference[train_plastic], groups[train_plastic],
+        if compare:
+            print("Identification des polymères", flush=True)
+        identification = fit_models(
+            spectra[train_plastic], reference[train_plastic], groups[train_plastic], compare,
         )
-        detect_test = detector.predict(representation(spectra[test], detect_config["dérivée"]))
-        polymers = classifier.predict(representation(spectra[test], polymer_config["dérivée"]))
-    predicted = np.where(detect_test == "plastique", polymers, BACKGROUND)
+        results = {
+            name: evaluate_models(name, detection, identification, spectra[test],
+                                  reference[test], binary[test], classes)
+            for name in detection
+        }
+    plsda_results, predicted = results["PLS-DA"]
+    detector, detect_config, *_ = detection["PLS-DA"]
+    classifier, polymer_config, *_ = identification["PLS-DA"]
     map_points = points.iloc[test].assign(prediction=predicted)
     map_metrics = {}
     for name, frame in map_points.groupby("carte", sort=True):
@@ -253,17 +335,18 @@ def run(directory: Path, output: Path):
         "groupes_test": sorted(np.unique(groups[test])),
         "spectres_entraînement": len(train),
         "spectres_test": len(test),
-        "détection": {
-            "configuration": detect_config, "validation_croisée": detect_cv, "plis": detect_folds,
-        }
-        | evaluation(binary[test], detect_test, DETECTION_LABELS),
-        "identification_sur_plastiques_annotés": {
-            "configuration": polymer_config, "validation_croisée": polymer_cv, "plis": polymer_folds,
-        } | evaluation(reference[test_plastic], polymers[reference[test] != BACKGROUND], classes),
-        "chaîne_complète": evaluation(reference[test], predicted, [BACKGROUND, *classes]),
+        **plsda_results,
         "localisation_par_carte": map_metrics,
     }
     output.mkdir(parents=True, exist_ok=True)
+    if compare:
+        report["comparaison"] = {name: evaluations for name, (evaluations, _) in results.items()}
+        summary = [
+            {"modèle": name, "évaluation": task, **data["scores"]}
+            for name, (evaluations, _) in results.items()
+            for task, data in evaluations.items()
+        ]
+        pd.DataFrame(summary).to_csv(output / "comparaison.csv", index=False, encoding="utf-8-sig")
     (output / "rapport.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     map_points.to_csv(output / "predictions_test.csv", index=False)
     joblib.dump({
@@ -280,8 +363,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--compare", action="store_true", help="Évaluer aussi SVM linéaire et Random Forest.")
     arguments = parser.parse_args()
-    run(arguments.data, arguments.output)
+    run(arguments.data, arguments.output, arguments.compare)
 
 
 if __name__ == "__main__":

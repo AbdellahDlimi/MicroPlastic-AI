@@ -246,3 +246,13 @@ RaMPI permet d'évaluer la détection de plastique sur des cartes Raman de parti
 Le pipeline vérifie la correspondance entre les spectres et les positions, puis écarte les cartes dont les fichiers divergent. Les spectres bruts sont interpolés sur une grille de 720 à 1800 cm⁻¹. Le choix du prétraitement Savitzky–Golay, de l'ordre de dérivée et du nombre de composantes PLS-DA se fait par validation croisée stratifiée et groupée. Le test final porte sur des cartes entières et les répétitions nommées restent ensemble. Un polymère disponible dans un seul groupe d'entraînement est conservé pour l'ajustement du modèle, sans score de validation indépendant pour ce groupe.
 
 Les résultats sont écrits dans `data/processed/rampi`. `rapport.json` contient l'audit, les matrices de confusion et les scores par carte. `predictions_test.csv` contient les coordonnées, le polymère de référence et la prédiction. `cartes` contient les figures comparant la localisation annotée et celle obtenue par PLS-DA. L'évaluation porte sur des points de mesure. Ces données ne fournissent pas une concentration par volume ni une validation sur le thé vert.
+
+### Comparer PLS-DA, SVM et Random Forest
+
+```powershell
+.venv\Scripts\python.exe -B -m src.training.train_rampi --compare
+```
+
+PLS-DA, le SVM linéaire et Random Forest utilisent les mêmes cartes de test et les mêmes plis groupés. Pour chaque tâche, le prétraitement choisi par validation croisée pour PLS-DA sert aussi aux deux comparateurs, qui utilisent des paramètres fixés. Le SVM linéaire minimise une perte charnière par descente de gradient stochastique. Le CSV `data/processed/rampi/comparaison.csv` présente cinq métriques pour la détection, l'identification sur les points annotés plastique et la chaîne complète. Le rapport JSON contient aussi les matrices de confusion et les scores par classe pour chaque modèle.
+
+Pour la détection, la précision, le rappel et le F1 concernent la classe plastique. Pour les résultats multiclasse, ces trois métriques sont des moyennes macro sur les classes effectivement présentes dans le test. L'accuracy est la proportion de prédictions correctes. Le coefficient de corrélation de Matthews (MCC) résume la matrice de confusion sur une échelle de −1 à 1.
